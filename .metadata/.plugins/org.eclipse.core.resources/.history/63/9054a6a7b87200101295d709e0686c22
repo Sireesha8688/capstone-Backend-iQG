@@ -1,0 +1,582 @@
+package training.iqgateway.tests;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+import java.util.Map;
+
+import org.bson.types.ObjectId;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+
+import org.springframework.boot.test.mock.mockito.MockBean;
+
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mongodb.client.result.UpdateResult;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+import training.iqgateway.controller.InsurerManageUsersController;
+import training.iqgateway.entities.CustomerEO;
+import training.iqgateway.entities.HospitalEO;
+import training.iqgateway.services.HospitalServices;
+import training.iqgateway.services.impl.CustomerServicesImpl;
+import training.iqgateway.services.impl.HospitalServicesImpl;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(InsurerManageUsersController.class)
+public class InsurerManageUsersControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private HospitalServices hospitalServices;
+
+    @MockitoBean
+    private CustomerServicesImpl customerServicesImplRef;
+
+    @MockitoBean
+    private HospitalServicesImpl hospitalServicesImplRef;
+
+    private ObjectMapper mapper;
+
+    private final String validCustomerId = "64c198fa3466a72bfadb681c";
+    private final ObjectId validCustomerObjectId = new ObjectId(validCustomerId);
+
+    private final String validHospitalId = "64c198fa3466a72bfadb682a";
+    private final ObjectId validHospitalObjectId = new ObjectId(validHospitalId);
+
+    @BeforeEach
+    void setup() {
+        mapper = new ObjectMapper();
+    }
+
+    // -------- Customer Tests --------
+
+    @Test
+    void getCustomerById_success() throws Exception {
+        CustomerEO customer = new CustomerEO();
+        customer.set_id(validCustomerObjectId);
+        customer.setName("John Doe");
+
+        when(customerServicesImplRef.getCustomerById(validCustomerObjectId)).thenReturn(Mono.just(customer));
+
+        mockMvc.perform(get("/api/insurer/manage/customer/{id}", validCustomerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validCustomerId))
+                .andExpect(jsonPath("name").value("John Doe"));
+    }
+
+    @Test
+    void getCustomerByAadharNumber_success() throws Exception {
+        CustomerEO customer = new CustomerEO();
+        customer.set_id(validCustomerObjectId);
+        customer.setName("Jane Doe");
+        String aadharNumber = "123456789012";
+
+        when(customerServicesImplRef.getCustomerByAadharNumber(aadharNumber)).thenReturn(Mono.just(customer));
+
+        mockMvc.perform(get("/api/insurer/manage/customer").param("AadharNumber", aadharNumber))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validCustomerId))
+                .andExpect(jsonPath("name").value("Jane Doe"));
+    }
+
+    @Test
+    void getCustomerByAadharNumber_notFound() throws Exception {
+        when(customerServicesImplRef.getCustomerByAadharNumber("000000000000")).thenReturn(Mono.empty());
+
+        mockMvc.perform(get("/api/insurer/manage/customer").param("AadharNumber", "000000000000"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getAllCustomers_success() throws Exception {
+        CustomerEO customer = new CustomerEO();
+        customer.set_id(validCustomerObjectId);
+        customer.setName("John Doe");
+
+        when(customerServicesImplRef.getAllCustomers()).thenReturn(Flux.just(customer));
+
+        mockMvc.perform(get("/api/insurer/manage/customers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]._id").value(validCustomerId))
+                .andExpect(jsonPath("$[0].name").value("John Doe"));
+    }
+
+    @Test
+    void addNewCustomer_success() throws Exception {
+        CustomerEO input = new CustomerEO();
+        input.setName("Alice");
+
+        CustomerEO saved = new CustomerEO();
+        saved.set_id(validCustomerObjectId);
+        saved.setName("Alice");
+
+        when(customerServicesImplRef.addNewCustomer(any(CustomerEO.class))).thenReturn(Mono.just(saved));
+
+        mockMvc.perform(post("/api/insurer/manage/customers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(input)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validCustomerId))
+                .andExpect(jsonPath("name").value("Alice"));
+    }
+
+    @Test
+    void updateCustomer_success() throws Exception {
+        CustomerEO update = new CustomerEO();
+        update.setName("Updated Name");
+
+        UpdateResult updateResult = UpdateResult.acknowledged(1L, 1L, null);
+
+        when(customerServicesImplRef.updateCustomer(eq(validCustomerObjectId), any(CustomerEO.class)))
+                .thenReturn(Mono.just(updateResult));
+
+        mockMvc.perform(put("/api/insurer/manage/customer/{id}", validCustomerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(update)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("matchedCount").value(1));
+    }
+
+    @Test
+    void updateCustomer_notFound() throws Exception {
+        CustomerEO update = new CustomerEO();
+
+        when(customerServicesImplRef.updateCustomer(eq(validCustomerObjectId), any(CustomerEO.class))).thenReturn(Mono.empty());
+
+        mockMvc.perform(put("/api/insurer/manage/customer/{id}", validCustomerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(update)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteCustomer_success() throws Exception {
+        CustomerEO deleted = new CustomerEO();
+        deleted.set_id(validCustomerObjectId);
+        deleted.setName("Deleted Customer");
+
+        when(customerServicesImplRef.deleteCustomer(validCustomerObjectId)).thenReturn(Mono.just(deleted));
+
+        mockMvc.perform(delete("/api/insurer/manage/customer/{id}", validCustomerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validCustomerId));
+    }
+
+    // -------- Hospital Tests --------
+
+    @Test
+    void getHospitalById_success() throws Exception {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(validHospitalObjectId);
+        hospital.setName("City Hospital");
+
+        when(hospitalServicesImplRef.getHospitalById(validHospitalObjectId)).thenReturn(Mono.just(hospital));
+
+        mockMvc.perform(get("/api/insurer/manage/hospital").param("id", validHospitalId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validHospitalId))
+                .andExpect(jsonPath("name").value("City Hospital"));
+    }
+
+    @Test
+    void getHospitalById_notFound() throws Exception {
+        when(hospitalServicesImplRef.getHospitalById(validHospitalObjectId)).thenReturn(Mono.empty());
+
+        mockMvc.perform(get("/api/insurer/manage/hospital").param("id", validHospitalId))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getAllHospitals_success() throws Exception {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(validHospitalObjectId);
+        hospital.setName("City Hospital");
+
+        when(hospitalServicesImplRef.getAllHospitals()).thenReturn(Flux.just(hospital));
+
+        mockMvc.perform(get("/api/insurer/manage/hospitals"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]._id").value(validHospitalId))
+                .andExpect(jsonPath("$[0].name").value("City Hospital"));
+    }
+
+    @Test
+    void addNewHospital_success() throws Exception {
+        HospitalEO input = new HospitalEO();
+        input.setName("New Hospital");
+
+        HospitalEO saved = new HospitalEO();
+        saved.set_id(validHospitalObjectId);
+        saved.setName("New Hospital");
+
+        when(hospitalServicesImplRef.addNewHospital(any(HospitalEO.class))).thenReturn(Mono.just(saved));
+
+        mockMvc.perform(post("/api/insurer/manage/hospital")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(input)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validHospitalId))
+                .andExpect(jsonPath("name").value("New Hospital"));
+    }
+
+    @Test
+    void updateHospital_success() throws Exception {
+        HospitalEO update = new HospitalEO();
+        update.setName("Updated Hospital");
+
+        UpdateResult updateResult = UpdateResult.acknowledged(1L, 1L, null);
+
+        when(hospitalServicesImplRef.updateHospital(eq(validHospitalObjectId), any(HospitalEO.class))).thenReturn(Mono.just(updateResult));
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(update)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("matchedCount").value(1));
+    }
+
+    @Test
+    void updateHospital_notFound() throws Exception {
+        HospitalEO update = new HospitalEO();
+
+        when(hospitalServicesImplRef.updateHospital(eq(validHospitalObjectId), any(HospitalEO.class))).thenReturn(Mono.empty());
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(update)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteHospital_success() throws Exception {
+        HospitalEO deleted = new HospitalEO();
+        deleted.set_id(validHospitalObjectId);
+        deleted.setName("Deleted Hospital");
+
+        when(hospitalServicesImplRef.deletehospital(validHospitalObjectId)).thenReturn(Mono.just(deleted));
+
+        mockMvc.perform(delete("/api/insurer/manage/hospital/{id}", validHospitalId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validHospitalId));
+    }
+
+    // -------- Patient Login Tests --------
+
+    @Test
+    void patientLogin_success() throws Exception {
+        CustomerEO customer = new CustomerEO();
+        customer.set_id(validCustomerObjectId);
+        customer.setName("John Doe");
+
+        when(customerServicesImplRef.getCustomerById(validCustomerObjectId)).thenReturn(Mono.just(customer));
+
+        String jsonBody = """
+            {
+                "id": "%s",
+                "name": "John Doe"
+            }
+            """.formatted(validCustomerId);
+
+        mockMvc.perform(post("/api/insurer/manage/patient/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("name").value("John Doe"));
+    }
+
+    @Test
+    void patientLogin_badRequest_invalidId() throws Exception {
+        String jsonBody = """
+            {
+                "id": "invalidId",
+                "name": "John Doe"
+            }
+            """;
+
+        mockMvc.perform(post("/api/insurer/manage/patient/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonBody))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void patientLogin_unauthorized_wrongName() throws Exception {
+        CustomerEO customer = new CustomerEO();
+        customer.set_id(validCustomerObjectId);
+        customer.setName("Jane");
+
+        when(customerServicesImplRef.getCustomerById(validCustomerObjectId)).thenReturn(Mono.just(customer));
+
+        String jsonBody = """
+            {
+                "id": "%s",
+                "name": "Wrong Name"
+            }
+            """.formatted(validCustomerId);
+
+        mockMvc.perform(post("/api/insurer/manage/patient/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonBody))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // -------- Update hospital password --------
+
+    @Test
+    void updateHospitalPassword_success() throws Exception {
+        Map<String,String> payload = Map.of("password", "NewPass123");
+
+        when(hospitalServicesImplRef.updatePasswordById(validHospitalObjectId, "NewPass123")).thenReturn(Mono.just(true));
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updatePassword/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Password updated successfully"));
+    }
+
+    @Test
+    void updateHospitalPassword_badRequest_emptyPassword() throws Exception {
+        Map<String,String> payload = Map.of("password", "");
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updatePassword/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("Password must not be empty"));
+    }
+
+    @Test
+    void updateHospitalPassword_badRequest_invalidId() throws Exception {
+        Map<String,String> payload = Map.of("password", "NewPass123");
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updatePassword/{id}", "invalidId")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("Invalid hospital id"));
+    }
+
+    @Test
+    void updateHospitalPassword_notFoundHospital() throws Exception {
+        Map<String,String> payload = Map.of("password", "NewPass123");
+
+        when(hospitalServicesImplRef.updatePasswordById(validHospitalObjectId, "NewPass123")).thenReturn(Mono.just(false));
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updatePassword/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string("Hospital not found"));
+    }
+
+    // -------- Update hospital profile picture --------
+
+    @Test
+    void updateHospitalProfilePic_success() throws Exception {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(validHospitalObjectId);
+        hospital.setName("City Hospital");
+
+        Map<String,String> payload = Map.of("profilepic", "base64image");
+
+        when(hospitalServicesImplRef.updateProfilePic(validHospitalObjectId, "base64image")).thenReturn(Mono.just(hospital));
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updateProfilePic/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("_id").value(validHospitalId))
+                .andExpect(jsonPath("name").value("City Hospital"));
+    }
+
+    @Test
+    void updateHospitalProfilePic_badRequest_missingImage() throws Exception {
+        Map<String,String> payload = Map.of();
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updateProfilePic/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("Profile picture is required"));
+    }
+
+    @Test
+    void updateHospitalProfilePic_badRequest_invalidId() throws Exception {
+        Map<String,String> payload = Map.of("profilepic","base64image");
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updateProfilePic/{id}", "invalidId")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("Invalid hospital id"));
+    }
+
+    @Test
+    void updateHospitalProfilePic_notFound() throws Exception {
+        Map<String,String> payload = Map.of("profilepic", "base64image");
+
+        when(hospitalServicesImplRef.updateProfilePic(validHospitalObjectId, "base64image")).thenReturn(Mono.just(null));
+
+        mockMvc.perform(put("/api/insurer/manage/hospital/updateProfilePic/{id}", validHospitalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string("Hospital not found"));
+    }
+
+    // -------- Check Email --------
+
+    @Test
+    void checkEmail_found() throws Exception {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(validHospitalObjectId);
+        hospital.setName("City Hospital");
+        
+        var contactInfo = new training.iqgateway.entities.ContactInfoEO();
+        contactInfo.setPhone("9999999999");
+        hospital.setContact_info(contactInfo);
+
+        String email = "test@hospital.com";
+        Map<String,String> payload = Map.of("email", email);
+
+        when(hospitalServices.findByEmail(email.toLowerCase())).thenReturn(Mono.just(hospital));
+
+        mockMvc.perform(post("/api/insurer/manage/check-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(validHospitalId))
+                .andExpect(jsonPath("$.phone").value("9999999999"));
+    }
+
+    @Test
+    void checkEmail_notFound() throws Exception {
+        String email = "notfound@hospital.com";
+        Map<String,String> payload = Map.of("email", email);
+
+        when(hospitalServices.findByEmail(email.toLowerCase())).thenReturn(Mono.empty());
+
+        mockMvc.perform(post("/api/insurer/manage/check-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Email not found"));
+    }
+
+    @Test
+    void checkEmail_badRequest_noEmail() throws Exception {
+        Map<String,String> payload = Map.of();
+
+        mockMvc.perform(post("/api/insurer/manage/check-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Email is required"));
+    }
+
+    // -------- Verify Phone --------
+
+    @Test
+    void verifyPhone_success() throws Exception {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(validHospitalObjectId);
+        var contactInfo = new training.iqgateway.entities.ContactInfoEO();
+        contactInfo.setPhone("1234567890");
+        hospital.setContact_info(contactInfo);
+
+        Map<String,String> payload = Map.of(
+            "userId", validHospitalId,
+            "phone", "1234567890"
+        );
+
+        when(hospitalServices.getHospitalById(validHospitalObjectId)).thenReturn(Mono.just(hospital));
+
+        mockMvc.perform(post("/api/insurer/manage/verify-phone")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Phone number matches"));
+    }
+
+    @Test
+    void verifyPhone_phoneMismatch() throws Exception {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(validHospitalObjectId);
+        var contactInfo = new training.iqgateway.entities.ContactInfoEO();
+        contactInfo.setPhone("1234567890");
+        hospital.setContact_info(contactInfo);
+
+        Map<String,String> payload = Map.of(
+            "userId", validHospitalId,
+            "phone", "0000000000"
+        );
+
+        when(hospitalServices.getHospitalById(validHospitalObjectId)).thenReturn(Mono.just(hospital));
+
+        mockMvc.perform(post("/api/insurer/manage/verify-phone")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Phone number does not match"));
+    }
+
+    @Test
+    void verifyPhone_notFound() throws Exception {
+        Map<String,String> payload = Map.of(
+            "userId", validHospitalId,
+            "phone", "1234567890"
+        );
+
+        when(hospitalServices.getHospitalById(validHospitalObjectId)).thenReturn(Mono.empty());
+
+        mockMvc.perform(post("/api/insurer/manage/verify-phone")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Hospital not found"));
+    }
+
+    @Test
+    void verifyPhone_badRequest_missingFields() throws Exception {
+        Map<String,String> payload = Map.of(
+            "userId", validHospitalId
+        );
+
+        mockMvc.perform(post("/api/insurer/manage/verify-phone")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("UserId and phone are required"));
+    }
+
+    @Test
+    void verifyPhone_badRequest_invalidUserId() throws Exception {
+        Map<String,String> payload = Map.of(
+            "userId", "invalidId",
+            "phone", "1234567890"
+        );
+
+        mockMvc.perform(post("/api/insurer/manage/verify-phone")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Invalid userId format"));
+    }
+
+}

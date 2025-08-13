@@ -1,0 +1,184 @@
+package training.iqgateway.tests;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+import java.util.Map;
+
+import org.bson.types.ObjectId;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mock;
+import org.mockito.MockitoAnnotations;
+import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.reactive.server.WebTestClient;
+
+import com.mongodb.client.result.UpdateResult;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import training.iqgateway.controller.InsurerManageUsersController;
+import training.iqgateway.entities.CustomerEO;
+import training.iqgateway.entities.HospitalEO;
+import training.iqgateway.services.HospitalServices;
+import training.iqgateway.services.impl.CustomerServicesImpl;
+
+@WebFluxTest(controllers = InsurerManageUsersController.class)
+public class InsurerManageUsersControllerTest {
+
+    @MockBean
+    private HospitalServices hospitalServices;
+
+    @MockBean
+    private CustomerServicesImpl customerServicesImplRef;
+
+    private WebTestClient webTestClient;
+
+    @BeforeEach
+    void setUp() {
+        webTestClient = WebTestClient.bindToController(new InsurerManageUsersController())
+                .build();
+    }
+
+    private CustomerEO sampleCustomer() {
+        CustomerEO customer = new CustomerEO();
+        customer.set_id(new ObjectId("6892dd889eabe275b592fe5e"));
+
+        customer.setName("Siri");
+        customer.setEmail("siri@bobbili.user");
+        customer.setPassword("Siri@123456");
+        // Add other fields as per your entity setters
+        return customer;
+    }
+
+    private HospitalEO sampleHospital() {
+        HospitalEO hospital = new HospitalEO();
+        hospital.set_id(new ObjectId("6890bf559d8030cb9b3b7344"));
+        hospital.setName("HS Hospital");
+        hospital.setEmail("Hs@bobbili.htl");
+        hospital.setPassword("Hs@12345");
+        // Add other fields as per your entity setters
+        return hospital;
+    }
+
+    @Test
+    public void testGetCustomerById() {
+        ObjectId id = new ObjectId("6892dd889eabe275b592fe5e");
+        CustomerEO customer = sampleCustomer();
+
+        when(customerServicesImplRef.getCustomerById(id)).thenReturn(Mono.just(customer));
+
+        webTestClient.get()
+                .uri("/api/insurer/manage/customer/{id}", id.toHexString())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.name").isEqualTo("Siri")
+                .jsonPath("$.email").isEqualTo("siri@bobbili.user");
+    }
+
+    @Test
+    public void testGetHospitalById() {
+        ObjectId id = new ObjectId("6890bf559d8030cb9b3b7344");
+        HospitalEO hospital = sampleHospital();
+
+        when(hospitalServices.getHospitalById(id)).thenReturn(Mono.just(hospital));
+
+        webTestClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/insurer/manage/hospital")
+                        .queryParam("id", id.toHexString())
+                        .build())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.name").isEqualTo("HS Hospital")
+                .jsonPath("$.email").isEqualTo("Hs@bobbili.htl");
+    }
+
+    @Test
+    public void testAddNewCustomer() {
+        CustomerEO customer = sampleCustomer();
+
+        when(customerServicesImplRef.addNewCustomer(any(CustomerEO.class))).thenReturn(Mono.just(customer));
+
+        webTestClient.post()
+                .uri("/api/insurer/manage/customers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(customer)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.name").isEqualTo("Siri");
+    }
+
+    @Test
+    public void testAddNewHospital() {
+        HospitalEO hospital = sampleHospital();
+
+        when(hospitalServices.addNewHospital(any(HospitalEO.class))).thenReturn(Mono.just(hospital));
+
+        webTestClient.post()
+                .uri("/api/insurer/manage/hospital")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(hospital)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.name").isEqualTo("HS Hospital");
+    }
+
+    @Test
+    public void testUpdateHospitalPassword() {
+        ObjectId id = new ObjectId("6890bf559d8030cb9b3b7344");
+
+        when(hospitalServices.updatePasswordById(id, "newPassword"))
+                .thenReturn(Mono.just(true));
+
+        webTestClient.put()
+                .uri("/api/insurer/manage/hospital/updatePassword/{id}", id.toHexString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("password", "newPassword"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .isEqualTo("Password updated successfully");
+    }
+
+    @Test
+    public void testPatientLoginSuccess() {
+        ObjectId id = new ObjectId("6892dd889eabe275b592fe5e");
+        CustomerEO customer = sampleCustomer();
+
+        when(customerServicesImplRef.getCustomerById(id)).thenReturn(Mono.just(customer));
+
+        webTestClient.post()
+                .uri("/api/insurer/manage/patient/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("id", id.toHexString(), "name", "Siri"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.name").isEqualTo("Siri");
+    }
+
+    @Test
+    public void testPatientLoginUnauthorized() {
+        ObjectId id = new ObjectId("6892dd889eabe275b592fe5e");
+        CustomerEO customer = sampleCustomer();
+
+        when(customerServicesImplRef.getCustomerById(id)).thenReturn(Mono.just(customer));
+
+        webTestClient.post()
+                .uri("/api/insurer/manage/patient/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("id", id.toHexString(), "name", "WrongName"))
+                .exchange()
+                .expectStatus().isUnauthorized();
+    }
+
+    // Add more tests for other endpoints similarly as needed
+
+}
